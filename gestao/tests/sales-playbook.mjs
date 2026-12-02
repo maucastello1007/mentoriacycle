@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {randomUUID} from 'node:crypto';
+const state={salesMeetings:[]},elements=new Map();let saves=0;
+const context=vm.createContext({state,uid:randomUUID,view:'sales',render(){},go(){},save(){saves++},esc:text=>String(text),document:{getElementById(id){if(!elements.has(id))elements.set(id,{innerHTML:'',textContent:''});return elements.get(id)}},cyclePrompt:async()=> 'Novo dentista'});
+vm.runInContext(readFileSync('legacy/sales.js','utf8'),context);
+const catalog=vm.runInContext('salesPlaybookQuestions',context);assert.equal(catalog.length,47);assert.equal(new Set(catalog.map(q=>q.sourceKey)).size,47);assert.equal(new Set(catalog.map(q=>q.text)).size,47);
+const existing={id:'existing',name:'Dentista existente',notes:'Anotação preservada',leadId:'lead-123',questions:[{id:'old-question',group:'Situação atual',text:'Como funciona a prevenção no seu consultório hoje?',answer:'Resposta anterior'},{id:'custom',group:'Personalizada',text:'Minha pergunta personalizada?',answer:'Resposta personalizada'}]};state.salesMeetings.push(existing);const before=structuredClone(existing.questions);context.openSales(existing.id);assert.deepEqual(existing.questions.slice(0,2),before);assert.equal(existing.questions.length,49);assert.equal(existing.notes,'Anotação preservada');
+const ids=existing.questions.map(q=>q.id),saved=saves;context.openSales(existing.id);assert.deepEqual(existing.questions.map(q=>q.id),ids);assert.equal(saves,saved);
+const edited=existing.questions.find(q=>q.sourceKey===catalog[0].sourceKey);edited.text='Pergunta do roteiro adaptada por mim?';edited.answer='Resposta adaptada';context.openSales(existing.id);assert.equal(existing.questions.length,49);assert.equal(edited.answer,'Resposta adaptada');
+const duplicate={id:'duplicate',name:'Com pergunta já cadastrada',questions:[{id:'duplicate-question',text:'  VOCE ESTA FALANDO DE ONDE? ',group:'Grupo próprio',answer:'São Paulo'}]};state.salesMeetings.push(duplicate);context.openSales(duplicate.id);assert.equal(duplicate.questions.length,47);assert.equal(duplicate.questions[0].id,'duplicate-question');assert.equal(duplicate.questions[0].answer,'São Paulo');assert.equal(duplicate.questions[0].group,'Grupo próprio');duplicate.questions[0].text='Cidade de onde participa?';context.openSales(duplicate.id);assert.equal(duplicate.questions.length,47);
+const handoff={id:'from-crm',name:'Vindo da Karla',notes:'Resumo preservado',questions:[]};state.salesMeetings.push(handoff);context.openSales(handoff.id);assert.equal(handoff.questions.length,65);assert.equal(handoff.notes,'Resumo preservado');await context.addSalesMeeting();assert.equal(state.salesMeetings.at(-1).questions.length,65);
+context.openSales(existing.id);assert.ok(context.salesPage().includes('Resposta anterior'));assert.ok(context.salesPage().includes('Antecipação de objeções'));
+console.log('Vendas: 47 perguntas, respostas e IDs preservados, edição, reabertura sem duplicação, reuniões novas e CRM verificados.');
